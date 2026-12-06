@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import type { TenderRecord } from './types';
 import { message } from './message';
 
@@ -41,6 +42,13 @@ export class MonitorStore {
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS tenders (id INTEGER PRIMARY KEY, snapshot TEXT NOT NULL, last_seen TEXT NOT NULL, missing_scans INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, tender_id INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, next_attempt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, max_message_id TEXT);`);
+    const columns = this.db.query('PRAGMA table_info(outbox)').all() as Array<{
+      name: string;
+    }>;
+    if (!columns.some((column) => column.name === 'chat_id'))
+      this.db.exec('ALTER TABLE outbox ADD COLUMN chat_id TEXT');
+    if (!columns.some((column) => column.name === 'batch_id'))
+      this.db.exec('ALTER TABLE outbox ADD COLUMN batch_id TEXT');
   }
 
   get initialized(): boolean {
@@ -234,12 +242,72 @@ export class MonitorStore {
     return true;
   }
 
-  pending(): Array<{ id: number; text: string; attempts: number }> {
+  pending(): Array<{
+    id: number;
+    text: string;
+    attempts: number;
+    chat_id: string | null;
+  }> {
     return this.db
       .query(
-        "SELECT id,text,attempts FROM outbox WHERE state='pending' AND next_attempt<=CURRENT_TIMESTAMP ORDER BY id LIMIT 10",
+        "SELECT id,text,attempts,chat_id FROM outbox WHERE state='pending' AND next_attempt<=CURRENT_TIMESTAMP ORDER BY CASE WHEN kind='resend' THEN 1 ELSE 0 END,id LIMIT 10",
       )
-      .all() as Array<{ id: number; text: string; attempts: number }>;
+      .all() as Array<{
+      id: number;
+      text: string;
+      attempts: number;
+      chat_id: string | null;
+    }>;
+  }
+
+  enqueueResendAll(chatId: string): { batchId: string; queued: number } {
+    const batchId = randomUUID();
+    const rows = this.db
+      .query('SELECT id,snapshot FROM tenders ORDER BY id')
+      .all() as Array<{ id: number; snapshot: string }>;
+    const insert = this.db.query(
+      "INSERT INTO outbox(tender_id,kind,text,chat_id,batch_id) VALUES (?,'resend',?,?,?)",
+    );
+    this.db.transaction(() => {
+      for (const row of rows)
+        insert.run(
+          row.id,
+          message(JSON.parse(row.snapshot) as TenderRecord, 'new'),
+          chatId,
+          batchId,
+        );
+    })();
+    return { batchId, queued: rows.length };
+  }
+
+  resendStatus(batchId: string): {
+    batchId: string;
+    chatId: string;
+    total: number;
+    sent: number;
+    pending: number;
+    retrying: number;
+  } | null {
+    const row = this.db
+      .query(
+        "SELECT chat_id AS chatId, COUNT(*) AS total, SUM(state='sent') AS sent, SUM(state='pending') AS pending, SUM(state='pending' AND attempts>0) AS retrying FROM outbox WHERE kind='resend' AND batch_id=?",
+      )
+      .get(batchId) as {
+      chatId: string | null;
+      total: number;
+      sent: number | null;
+      pending: number | null;
+      retrying: number | null;
+    };
+    if (!row.total || !row.chatId) return null;
+    return {
+      batchId,
+      chatId: row.chatId,
+      total: row.total,
+      sent: row.sent ?? 0,
+      pending: row.pending ?? 0,
+      retrying: row.retrying ?? 0,
+    };
   }
 
   enqueueBackfill(excludedIds: number[] = []): number {

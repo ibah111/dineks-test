@@ -21,6 +21,7 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
   );
   private readonly max = new MaxClient();
   private running = false;
+  private flushing = false;
   private stopped = false;
   private readonly config: MonitorConfig = JSON.parse(
     readFileSync(process.env.MONITOR_CONFIG ?? 'config/monitor.json', 'utf8'),
@@ -96,19 +97,42 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
       this.logger.log('В MAX поставлена сводка за 5 минут без новых тендеров');
   }
 
+  @Cron('*/10 * * * * *')
   private async flush(): Promise<void> {
-    for (const item of this.store.pending()) {
-      try {
-        const mid = await this.max.send(item.text);
-        this.store.sent(item.id, mid);
-        this.logger.log(`MAX notification ${item.id}: ${mid}`);
-      } catch (error) {
-        this.store.failed(item.id, item.attempts + 1);
-        this.logger.error(
-          `MAX notification ${item.id} failed: ${String(error)}`,
-        );
+    if (
+      this.flushing ||
+      this.stopped ||
+      process.env.MONITOR_ENABLED === 'false'
+    )
+      return;
+    this.flushing = true;
+    try {
+      for (const item of this.store.pending()) {
+        try {
+          const mid = await this.max.send(item.text, item.chat_id ?? undefined);
+          this.store.sent(item.id, mid);
+          this.logger.log(`MAX notification ${item.id}: ${mid}`);
+        } catch (error) {
+          this.store.failed(item.id, item.attempts + 1);
+          this.logger.error(
+            `MAX notification ${item.id} failed: ${String(error)}`,
+          );
+        }
+        await Bun.sleep(1000);
       }
+    } finally {
+      this.flushing = false;
     }
+  }
+
+  resendAll(chatId: string): { batchId: string; queued: number } {
+    const result = this.store.enqueueResendAll(chatId);
+    this.flush().catch((error) => this.logger.error(String(error)));
+    return result;
+  }
+
+  resendStatus(batchId: string) {
+    return this.store.resendStatus(batchId);
   }
 
   summary(): unknown {

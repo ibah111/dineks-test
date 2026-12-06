@@ -47,6 +47,26 @@ const tender: TenderRecord = {
 };
 
 describe('monitor state', () => {
+  test('queues every current tender for the requested chat and tracks a resend batch', () => {
+    const store = new MonitorStore(':memory:');
+    store.observe([tender, { ...tender, id: 2 }], true);
+    const first = store.enqueueResendAll('-82065956827356');
+    expect(first.queued).toBe(2);
+    expect(store.pending().map((item) => item.chat_id)).toEqual([
+      '-82065956827356',
+      '-82065956827356',
+    ]);
+    store.sent(store.pending()[0].id, 'mid.test');
+    expect(store.resendStatus(first.batchId)).toMatchObject({
+      total: 2,
+      sent: 1,
+      pending: 1,
+    });
+    const second = store.enqueueResendAll('-123');
+    expect(second.batchId).not.toBe(first.batchId);
+    expect(second.queued).toBe(2);
+  });
+
   test('queues baseline tenders once and respects already delivered IDs', () => {
     const store = new MonitorStore(':memory:');
     store.observe([tender, { ...tender, id: 2 }], true);
