@@ -18,14 +18,19 @@ const result = await build({
     syntax: true,
     whitespace: true,
   },
-  external: optionalRequirePackages.filter((pkg) => {
-    try {
-      require(pkg);
-      return false;
-    } catch (_) {
-      return true;
-    }
-  }),
+  external: [
+    'class-transformer',
+    ...optionalRequirePackages
+      .filter((pkg) => pkg !== 'class-transformer')
+      .filter((pkg) => {
+        try {
+          require(pkg);
+          return false;
+        } catch (_) {
+          return true;
+        }
+      }),
+  ],
   splitting: true,
 });
 
