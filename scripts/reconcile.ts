@@ -2,14 +2,16 @@ import { AtiSource } from '../src/modules/monitor/ati-source';
 import { accepts } from '../src/modules/monitor/filter';
 import { MonitorStore } from '../src/modules/monitor/store';
 import type { MonitorConfig } from '../src/modules/monitor/types';
+import { existsSync } from 'node:fs';
 
 const config = (await Bun.file(
   process.env.MONITOR_CONFIG ?? 'config/monitor.json',
 ).json()) as MonitorConfig;
 const source = new AtiSource();
-const store = new MonitorStore(
-  process.env.MONITOR_DB_PATH ?? 'data/monitor.sqlite',
-);
+const databasePath = process.env.MONITOR_DB_PATH ?? 'data/monitor.sqlite';
+if (!existsSync(databasePath))
+  throw new Error(`Monitor database does not exist: ${databasePath}`);
+const store = new MonitorStore(databasePath);
 const sourceIds = new Set<number>();
 let count = Infinity;
 for (let skip = 0; skip < count; skip += config.pageSize) {

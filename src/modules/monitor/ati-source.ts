@@ -58,7 +58,7 @@ export class AtiSource {
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(20_000),
     });
-    if (!response.ok) throw new Error(`ATI.SU HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`ATI.SU ${path} HTTP ${response.status}`);
     return response.json();
   }
 
@@ -83,11 +83,18 @@ export class AtiSource {
   }
 
   async enrich(records: TenderRecord[]): Promise<void> {
+    if (!records.length) return;
     const ids = [
       ...new Set(
         records.flatMap((t) => t.routes.flatMap((r) => [r.fromCity, r.toCity])),
       ),
-    ].filter((id) => !this.cityNames.has(id));
+    ].filter(
+      (id): id is number =>
+        typeof id === 'number' &&
+        Number.isInteger(id) &&
+        id > 0 &&
+        !this.cityNames.has(id),
+    );
     if (ids.length) {
       const data = await this.request(
         '/gw/gis-dict/public/v1/geo/cities/by-ids',
@@ -104,8 +111,9 @@ export class AtiSource {
     }
     for (const t of records)
       for (const r of t.routes) {
-        r.fromName = this.cityNames.get(r.fromCity);
-        r.toName = this.cityNames.get(r.toCity);
+        r.fromName =
+          r.fromCity === null ? undefined : this.cityNames.get(r.fromCity);
+        r.toName = r.toCity === null ? undefined : this.cityNames.get(r.toCity);
         r.bodyTypes = r.bodyTypes.flatMap((mask) =>
           this.bodyNames
             .filter((type) => {

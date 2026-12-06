@@ -7,6 +7,11 @@ const date = (value: string) =>
     timeStyle: 'short',
   }).format(new Date(value));
 
+const tripsWord = (count: number): string => {
+  const category = new Intl.PluralRules('ru-RU').select(count);
+  return category === 'one' ? 'рейс' : category === 'few' ? 'рейса' : 'рейсов';
+};
+
 export function message(
   t: TenderRecord,
   kind: 'new' | 'changed' | 'removed',
@@ -18,14 +23,18 @@ export function message(
       : kind === 'changed'
         ? 'Изменён тендер'
         : 'Тендер снят';
+  if (kind === 'removed')
+    return `${label} №${t.id}\nГруз: ${t.cargo || 'не указан'}\n[Открыть тендер](https://ati.su/tenders/${t.id})`;
+  if (kind === 'changed')
+    return `${label} №${t.id}\n${changes.join('\n')}\n[Открыть тендер](https://ati.su/tenders/${t.id})`;
   const lines = [`${label} №${t.id}`, `Груз: ${t.cargo || 'не указан'}`];
   for (const r of t.routes)
     lines.push(
-      `Маршрут: ${r.fromName ?? `город ${r.fromCity}`} → ${r.toName ?? `город ${r.toCity}`}; ${r.distance ?? '?'} км; ${r.tons ?? '?'} т; кузов ${r.bodyTypes.join(', ') || '?'}; машин ${r.trucks ?? '?'}`,
+      `Маршрут: ${r.fromName ?? (r.fromCity ? `город ${r.fromCity}` : 'не указан')} → ${r.toName ?? (r.toCity ? `город ${r.toCity}` : 'не указан')}; ${r.distance ?? '?'} км; ${r.tons ?? '?'} т; кузов ${r.bodyTypes.join(', ') || '?'}; машин ${r.trucks ?? '?'}`,
     );
   if (t.contractVolume !== null)
     lines.push(
-      `Объём: ${t.contractVolume} ${({ 1: 'рейсов', 2: 'тонн', 3: 'м³' } as Record<number, string>)[t.contractVolumeUnit ?? 0] ?? 'единиц'}`,
+      `Объём: ${t.contractVolume} ${t.contractVolumeUnit === 1 ? tripsWord(t.contractVolume) : (({ 2: 'тонн', 3: 'м³' } as Record<number, string>)[t.contractVolumeUnit ?? 0] ?? 'единиц')}`,
     );
   if (t.intensity) lines.push(`Интенсивность: ${t.intensity}`);
   const price =
@@ -37,7 +46,7 @@ export function message(
       ? `${Math.round(t.contractValue / t.contractVolume).toLocaleString('ru-RU')} ₽ за рейс`
       : '₽ за рейс не рассчитать: нет однозначной суммы и числа рейсов';
   lines.push(
-    `Стоимость контракта: ${t.contractValue?.toLocaleString('ru-RU') ?? 'не указана'} ${t.currencyId === 1 ? '₽' : '(валюта не определена)'}`,
+    `Стоимость контракта: ${t.contractValue === null ? 'не указана' : `${t.contractValue.toLocaleString('ru-RU')} ${t.currencyId === 1 ? '₽' : '(валюта не определена)'}`}`,
     `Начальная ставка: ${t.routes.map((r) => r.startingBet ?? 'не указана').join(', ')}`,
     `Оценка: ${price}`,
   );

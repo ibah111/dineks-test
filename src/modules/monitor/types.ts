@@ -14,8 +14,8 @@ export interface TenderRecord {
     toCountry: number;
     fromRegion: number;
     toRegion: number;
-    fromCity: number;
-    toCity: number;
+    fromCity: number | null;
+    toCity: number | null;
     fromName?: string;
     toName?: string;
     distance: number | null;

@@ -27,6 +27,11 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     if (process.env.MONITOR_ENABLED === 'false') return;
+    if (!process.env.BOT_TOKEN_MESSENGER_MAX || !process.env.MAX_CHAT_ID) {
+      this.logger.warn(
+        'MAX token or chat ID is missing; notifications will remain queued',
+      );
+    }
     this.run().catch((error) => this.logger.error(String(error)));
   }
 
@@ -41,6 +46,7 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       this.logger.error(`Monitor cycle failed: ${String(error)}`);
     } finally {
+      await this.flush();
       if (!this.stopped)
         this.timer = setTimeout(
           () => this.run(),
@@ -70,6 +76,9 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(
       `ATI.SU: ${collected.length} selected of ${count}; full scan: ${fullScan}`,
     );
+  }
+
+  private async flush(): Promise<void> {
     for (const item of this.store.pending()) {
       try {
         const mid = await this.max.send(item.text);

@@ -4,6 +4,21 @@ import { dirname } from 'node:path';
 import type { TenderRecord } from './types';
 import { message } from './message';
 
+function describeChange(key: string, value: any): string {
+  if (key === 'routes')
+    return (value as TenderRecord['routes'])
+      .map(
+        (route) =>
+          `${route.fromName ?? route.fromCity ?? '?'}→${route.toName ?? route.toCity ?? '?'} ${route.distance ?? '?'} км, ${route.tons ?? '?'} т, ${route.bodyTypes.join('/')} ${route.trucks ?? '?'} машин`,
+      )
+      .join('; ');
+  if (key === 'phases')
+    return (value as TenderRecord['phases'])
+      .map((phase) => `${phase.phase_type}: ${phase.end_date}`)
+      .join('; ');
+  return String(value ?? 'не указано');
+}
+
 export class MonitorStore {
   private readonly db: Database;
 
@@ -62,11 +77,26 @@ export class MonitorStore {
               'contractValue',
               'contractVolume',
               'routes',
-            ].filter(
-              (key) =>
-                JSON.stringify((old as any)[key]) !==
-                JSON.stringify((record as any)[key]),
-            );
+            ]
+              .filter(
+                (key) =>
+                  JSON.stringify((old as any)[key]) !==
+                  JSON.stringify((record as any)[key]),
+              )
+              .map((key) => {
+                const label =
+                  (
+                    {
+                      cargo: 'груз',
+                      status: 'статус',
+                      phases: 'сроки',
+                      contractValue: 'стоимость',
+                      contractVolume: 'объём',
+                      routes: 'маршруты и транспорт',
+                    } as Record<string, string>
+                  )[key] ?? key;
+                return `${label}: ${describeChange(key, (old as any)[key])} → ${describeChange(key, (record as any)[key])}`;
+              });
             if (changes.length)
               queue.run(
                 record.id,

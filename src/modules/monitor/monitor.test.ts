@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { MonitorStore } from './store';
 import { accepts } from './filter';
+import { normalize } from './ati-source';
 import type { MonitorConfig, TenderRecord } from './types';
 
 const config: MonitorConfig = {
@@ -74,6 +75,44 @@ describe('monitor state', () => {
             fromCountry: 2,
             toCountry: 3,
           })),
+        },
+        config,
+      ),
+    ).toBe(false);
+  });
+
+  test('normalizes a public ATI record and filters a foreign route', () => {
+    const publicItem = {
+      tender: {
+        id: 64271,
+        cargo_type_name: 'Охлаждённая продукция (фреш), паллеты',
+        status: 2,
+        trips: [
+          {
+            trucks: [{ loading_capacity: 3, car_types: '4' }],
+            routes: [
+              {
+                from_country_id: 1,
+                to_country_id: 1,
+                from_city_id: 3611,
+                to_city_id: 107,
+                distance: 116,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const parsed = normalize(publicItem);
+    expect(parsed?.id).toBe(64271);
+    expect(parsed && accepts(parsed, config)).toBe(true);
+    expect(
+      accepts(
+        {
+          ...tender,
+          id: 58212,
+          cargo: 'инвентарь',
+          routes: [{ ...tender.routes[0], fromCountry: 3, toCountry: 0 }],
         },
         config,
       ),

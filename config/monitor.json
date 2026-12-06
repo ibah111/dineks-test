@@ -1,6 +1,6 @@
 {
   "pollSeconds": 60,
-  "pageSize": 100,
+  "pageSize": 200,
   "pagesPerCycle": 10,
   "regions": [],
   "minTons": null,

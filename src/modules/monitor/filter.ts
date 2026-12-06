@@ -18,7 +18,11 @@ export function accepts(t: TenderRecord, config: MonitorConfig): boolean {
       return false;
     if (
       config.bodyTypes.length &&
-      !r.bodyTypes.some((body) => config.bodyTypes.includes(body))
+      !r.bodyTypes.some((body) =>
+        config.bodyTypes.some(
+          (wanted) => (BigInt(body) & BigInt(wanted)) !== 0n,
+        ),
+      )
     )
       return false;
     return true;
