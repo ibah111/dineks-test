@@ -1,4 +1,9 @@
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import { AtiSource } from './ati-source';
 import { accepts } from './filter';
@@ -10,11 +15,15 @@ import type { MonitorConfig, TenderRecord } from './types';
 export class MonitorService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MonitorService.name);
   private readonly source = new AtiSource();
-  private readonly store = new MonitorStore(process.env.MONITOR_DB_PATH ?? 'data/monitor.sqlite');
+  private readonly store = new MonitorStore(
+    process.env.MONITOR_DB_PATH ?? 'data/monitor.sqlite',
+  );
   private readonly max = new MaxClient();
   private timer?: ReturnType<typeof setTimeout>;
   private stopped = false;
-  private readonly config: MonitorConfig = JSON.parse(readFileSync(process.env.MONITOR_CONFIG ?? 'config/monitor.json', 'utf8'));
+  private readonly config: MonitorConfig = JSON.parse(
+    readFileSync(process.env.MONITOR_CONFIG ?? 'config/monitor.json', 'utf8'),
+  );
 
   onModuleInit(): void {
     if (process.env.MONITOR_ENABLED === 'false') return;
@@ -32,7 +41,11 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       this.logger.error(`Monitor cycle failed: ${String(error)}`);
     } finally {
-      if (!this.stopped) this.timer = setTimeout(() => this.run(), Math.max(60, this.config.pollSeconds) * 1000);
+      if (!this.stopped)
+        this.timer = setTimeout(
+          () => this.run(),
+          Math.max(60, this.config.pollSeconds) * 1000,
+        );
     }
   }
 
@@ -40,16 +53,23 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
     const collected: TenderRecord[] = [];
     let count = Infinity;
     let pages = 0;
-    for (let skip = 0; skip < count && pages < this.config.pagesPerCycle; skip += this.config.pageSize) {
+    for (
+      let skip = 0;
+      skip < count && pages < this.config.pagesPerCycle;
+      skip += this.config.pageSize
+    ) {
       const result = await this.source.search(skip, this.config.pageSize);
       count = result.count;
       collected.push(...result.tenders.filter((t) => accepts(t, this.config)));
       pages++;
     }
     const fullScan = pages * this.config.pageSize >= count;
+    await this.source.enrich(collected);
     this.store.observe(collected, fullScan);
     if (!this.store.initialized && fullScan) this.store.markInitialized();
-    this.logger.log(`ATI.SU: ${collected.length} selected of ${count}; full scan: ${fullScan}`);
+    this.logger.log(
+      `ATI.SU: ${collected.length} selected of ${count}; full scan: ${fullScan}`,
+    );
     for (const item of this.store.pending()) {
       try {
         const mid = await this.max.send(item.text);
@@ -57,10 +77,14 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
         this.logger.log(`MAX notification ${item.id}: ${mid}`);
       } catch (error) {
         this.store.failed(item.id, item.attempts + 1);
-        this.logger.error(`MAX notification ${item.id} failed: ${String(error)}`);
+        this.logger.error(
+          `MAX notification ${item.id} failed: ${String(error)}`,
+        );
       }
     }
   }
 
-  summary(): unknown { return this.store.summary(); }
+  summary(): unknown {
+    return this.store.summary();
+  }
 }

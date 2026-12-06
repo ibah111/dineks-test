@@ -1,0 +1,82 @@
+import { describe, expect, test } from 'bun:test';
+import { MonitorStore } from './store';
+import { accepts } from './filter';
+import type { MonitorConfig, TenderRecord } from './types';
+
+const config: MonitorConfig = {
+  pollSeconds: 60,
+  pageSize: 100,
+  pagesPerCycle: 10,
+  regions: [],
+  minTons: null,
+  maxTons: null,
+  bodyTypes: [],
+};
+const tender: TenderRecord = {
+  id: 1,
+  cargo: 'Продукты',
+  status: 1,
+  changedAt: '2026-12-06',
+  phases: [],
+  contractValue: 100000,
+  currencyId: 1,
+  contractVolume: 10,
+  contractVolumeUnit: 1,
+  intensity: null,
+  raw: null,
+  routes: [
+    {
+      fromCountry: 1,
+      toCountry: 1,
+      fromRegion: 1,
+      toRegion: 2,
+      fromCity: 1,
+      toCity: 2,
+      distance: 100,
+      trucks: 1,
+      startingBet: null,
+      tons: 20,
+      bodyTypes: ['тентованный'],
+    },
+  ],
+};
+
+describe('monitor state', () => {
+  test('baselines without messages, detects change once, confirms removal twice', () => {
+    const store = new MonitorStore(':memory:');
+    store.observe([tender], true);
+    store.markInitialized();
+    expect(store.pending()).toHaveLength(0);
+    store.observe([tender], true);
+    expect(store.pending()).toHaveLength(0);
+    store.observe([{ ...tender, contractValue: 120000 }], true);
+    expect(store.pending()).toHaveLength(1);
+    store.observe([{ ...tender, contractValue: 120000 }], true);
+    expect(store.pending()).toHaveLength(1);
+    store.observe([], false);
+    store.observe([], true);
+    expect(store.pending()).toHaveLength(1);
+    store.observe([], true);
+    expect(store.pending()).toHaveLength(2);
+  });
+
+  test('requires a Russian endpoint and excludes passenger tenders', () => {
+    expect(accepts(tender, config)).toBe(true);
+    expect(
+      accepts({ ...tender, cargo: 'Пассажирские перевозки' }, config),
+    ).toBe(false);
+    expect(
+      accepts(
+        {
+          ...tender,
+          routes: tender.routes.map((r) => ({
+            ...r,
+            fromCountry: 2,
+            toCountry: 3,
+          })),
+        },
+        config,
+      ),
+    ).toBe(false);
+  });
+});

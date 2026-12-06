@@ -5,8 +5,10 @@ export interface TenderRecord {
   changedAt: string;
   phases: Array<{ phase_type: number; start_date: string; end_date: string }>;
   contractValue: number | null;
+  currencyId: number | null;
   contractVolume: number | null;
   contractVolumeUnit: number | null;
+  intensity: string | null;
   routes: Array<{
     fromCountry: number;
     toCountry: number;
@@ -14,6 +16,8 @@ export interface TenderRecord {
     toRegion: number;
     fromCity: number;
     toCity: number;
+    fromName?: string;
+    toName?: string;
     distance: number | null;
     trucks: number | null;
     startingBet: number | null;

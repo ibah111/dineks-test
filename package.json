@@ -19,7 +19,8 @@
     "test:watch": "bun test --watch",
     "test:cov": "bun test --coverage",
     "test:debug": "bun --inspect-brk --runInBand",
-    "test:e2e": "bun test ./test/app.e2e-spec.ts"
+    "test:e2e": "bun test ./test/app.e2e-spec.ts",
+    "reconcile": "bun run scripts/reconcile.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11",

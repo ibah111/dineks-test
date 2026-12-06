@@ -1,0 +1,38 @@
+import { AtiSource } from '../src/modules/monitor/ati-source';
+import { accepts } from '../src/modules/monitor/filter';
+import { MonitorStore } from '../src/modules/monitor/store';
+import type { MonitorConfig } from '../src/modules/monitor/types';
+
+const config = (await Bun.file(
+  process.env.MONITOR_CONFIG ?? 'config/monitor.json',
+).json()) as MonitorConfig;
+const source = new AtiSource();
+const store = new MonitorStore(
+  process.env.MONITOR_DB_PATH ?? 'data/monitor.sqlite',
+);
+const sourceIds = new Set<number>();
+let count = Infinity;
+for (let skip = 0; skip < count; skip += config.pageSize) {
+  const result = await source.search(skip, config.pageSize);
+  count = result.count;
+  for (const tender of result.tenders.filter((item) => accepts(item, config)))
+    sourceIds.add(tender.id);
+}
+const database = store.inventory();
+const databaseIds = new Set(database.map((row) => row.id));
+console.log(
+  JSON.stringify(
+    {
+      checkedAt: new Date().toISOString(),
+      sourceCount: sourceIds.size,
+      databaseCount: databaseIds.size,
+      missingInDatabase: [...sourceIds].filter((id) => !databaseIds.has(id)),
+      absentFromCurrentSource: [...databaseIds].filter(
+        (id) => !sourceIds.has(id),
+      ),
+      note: 'Current public search only; historical disappearance cannot be proven from this endpoint.',
+    },
+    null,
+    2,
+  ),
+);

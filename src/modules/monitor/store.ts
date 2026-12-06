@@ -8,7 +8,7 @@ export class MonitorStore {
   private readonly db: Database;
 
   constructor(path: string) {
-    mkdirSync(dirname(path), { recursive: true });
+    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
     this.db = new Database(path, { create: true, strict: true });
     this.db.exec(`PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -17,66 +17,129 @@ export class MonitorStore {
   }
 
   get initialized(): boolean {
-    return !!this.db.query("SELECT value FROM meta WHERE key='initialized'").get();
+    return !!this.db
+      .query("SELECT value FROM meta WHERE key='initialized'")
+      .get();
   }
 
   markInitialized(): void {
-    this.db.query("INSERT OR REPLACE INTO meta(key,value) VALUES ('initialized','1')").run();
+    this.db
+      .query(
+        "INSERT OR REPLACE INTO meta(key,value) VALUES ('initialized','1')",
+      )
+      .run();
   }
 
   observe(records: TenderRecord[], fullScan: boolean): void {
     const now = new Date().toISOString();
-    const insert = this.db.query('INSERT INTO tenders(id,snapshot,last_seen,missing_scans) VALUES (?,?,?,0)');
-    const update = this.db.query('UPDATE tenders SET snapshot=?,last_seen=?,missing_scans=0 WHERE id=?');
-    const queue = this.db.query('INSERT INTO outbox(tender_id,kind,text) VALUES (?,?,?)');
+    const insert = this.db.query(
+      'INSERT INTO tenders(id,snapshot,last_seen,missing_scans) VALUES (?,?,?,0)',
+    );
+    const update = this.db.query(
+      'UPDATE tenders SET snapshot=?,last_seen=?,missing_scans=0 WHERE id=?',
+    );
+    const queue = this.db.query(
+      'INSERT INTO outbox(tender_id,kind,text) VALUES (?,?,?)',
+    );
     this.db.transaction(() => {
       for (const record of records) {
         const snapshot = JSON.stringify({ ...record, raw: undefined });
-        const existing = this.db.query('SELECT snapshot FROM tenders WHERE id=?').get(record.id) as { snapshot: string } | null;
+        const existing = this.db
+          .query('SELECT snapshot FROM tenders WHERE id=?')
+          .get(record.id) as { snapshot: string } | null;
         if (!existing) {
           insert.run(record.id, snapshot, now);
-          if (this.initialized) queue.run(record.id, 'new', message(record, 'new'));
+          if (this.initialized)
+            queue.run(record.id, 'new', message(record, 'new'));
         } else {
           update.run(snapshot, now, record.id);
           if (this.initialized && existing.snapshot !== snapshot) {
             const old = JSON.parse(existing.snapshot) as TenderRecord;
-            const changes = ['cargo', 'status', 'phases', 'contractValue', 'contractVolume', 'routes']
-              .filter((key) => JSON.stringify((old as any)[key]) !== JSON.stringify((record as any)[key]));
-            if (changes.length) queue.run(record.id, 'changed', message(record, 'changed', changes));
+            const changes = [
+              'cargo',
+              'status',
+              'phases',
+              'contractValue',
+              'contractVolume',
+              'routes',
+            ].filter(
+              (key) =>
+                JSON.stringify((old as any)[key]) !==
+                JSON.stringify((record as any)[key]),
+            );
+            if (changes.length)
+              queue.run(
+                record.id,
+                'changed',
+                message(record, 'changed', changes),
+              );
           }
         }
       }
       if (fullScan) {
         const ids = new Set(records.map((record) => record.id));
-        const rows = this.db.query('SELECT id,snapshot,missing_scans FROM tenders').all() as Array<{ id: number; snapshot: string; missing_scans: number }>;
+        const rows = this.db
+          .query('SELECT id,snapshot,missing_scans FROM tenders')
+          .all() as Array<{
+          id: number;
+          snapshot: string;
+          missing_scans: number;
+        }>;
         for (const row of rows) {
           if (ids.has(row.id)) continue;
           if (row.missing_scans >= 1 && this.initialized) {
-            queue.run(row.id, 'removed', message(JSON.parse(row.snapshot), 'removed'));
+            queue.run(
+              row.id,
+              'removed',
+              message(JSON.parse(row.snapshot), 'removed'),
+            );
             this.db.query('DELETE FROM tenders WHERE id=?').run(row.id);
-          } else this.db.query('UPDATE tenders SET missing_scans=missing_scans+1 WHERE id=?').run(row.id);
+          } else
+            this.db
+              .query(
+                'UPDATE tenders SET missing_scans=missing_scans+1 WHERE id=?',
+              )
+              .run(row.id);
         }
       }
     })();
   }
 
   pending(): Array<{ id: number; text: string; attempts: number }> {
-    return this.db.query("SELECT id,text,attempts FROM outbox WHERE state='pending' AND next_attempt<=CURRENT_TIMESTAMP ORDER BY id LIMIT 10").all() as Array<{ id: number; text: string; attempts: number }>;
+    return this.db
+      .query(
+        "SELECT id,text,attempts FROM outbox WHERE state='pending' AND next_attempt<=CURRENT_TIMESTAMP ORDER BY id LIMIT 10",
+      )
+      .all() as Array<{ id: number; text: string; attempts: number }>;
   }
 
   sent(id: number, messageId: string): void {
-    this.db.query("UPDATE outbox SET state='sent',max_message_id=? WHERE id=?").run(messageId, id);
+    this.db
+      .query("UPDATE outbox SET state='sent',max_message_id=? WHERE id=?")
+      .run(messageId, id);
   }
 
   failed(id: number, attempts: number): void {
     const delay = Math.min(3600, 2 ** Math.min(attempts, 10));
-    this.db.query("UPDATE outbox SET attempts=?,next_attempt=datetime('now', ? || ' seconds') WHERE id=?").run(attempts, delay, id);
+    this.db
+      .query(
+        "UPDATE outbox SET attempts=?,next_attempt=datetime('now', ? || ' seconds') WHERE id=?",
+      )
+      .run(attempts, delay, id);
   }
 
   summary(): unknown {
     return {
       tenders: this.db.query('SELECT COUNT(*) AS n FROM tenders').get(),
-      outbox: this.db.query('SELECT state,COUNT(*) AS n FROM outbox GROUP BY state').all(),
+      outbox: this.db
+        .query('SELECT state,COUNT(*) AS n FROM outbox GROUP BY state')
+        .all(),
     };
+  }
+
+  inventory(): Array<{ id: number; last_seen: string; missing_scans: number }> {
+    return this.db
+      .query('SELECT id,last_seen,missing_scans FROM tenders ORDER BY id')
+      .all() as Array<{ id: number; last_seen: string; missing_scans: number }>;
   }
 }
