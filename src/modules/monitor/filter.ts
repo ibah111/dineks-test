@@ -1,8 +1,20 @@
 import type { MonitorConfig, TenderRecord } from './types';
 
+export function transportKind(
+  t: TenderRecord,
+): 'passenger' | 'mixed' | 'no-passenger-indicator' {
+  const description = `${t.cargo} ${t.tenderSubject ?? ''}`.toLowerCase();
+  if (
+    !/пассажир|перевозк[аи] людей|автобус|людей|вахтов|школьник/.test(
+      description,
+    )
+  )
+    return 'no-passenger-indicator';
+  return /груз|продукт/.test(description) ? 'mixed' : 'passenger';
+}
+
 export function accepts(t: TenderRecord, config: MonitorConfig): boolean {
-  const cargo = t.cargo.toLowerCase();
-  if (!t.routes.length || /пассажир|перевозк[аи] людей|автобус/.test(cargo))
+  if (!t.routes.length || transportKind(t) !== 'no-passenger-indicator')
     return false;
   return t.routes.some((r) => {
     if (r.fromCountry !== 1 && r.toCountry !== 1) return false;

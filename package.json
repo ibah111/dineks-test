@@ -20,7 +20,8 @@
     "test:cov": "bun test --coverage",
     "test:debug": "bun --inspect-brk --runInBand",
     "test:e2e": "bun test ./test/app.e2e-spec.ts",
-    "reconcile": "bun run scripts/reconcile.ts"
+    "reconcile": "bun run scripts/reconcile.ts",
+    "audit:passengers": "bun run scripts/audit-passengers.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11",
@@ -28,6 +29,7 @@
     "@nestjs/mapped-types": "*",
     "@nestjs/platform-express": "^11",
     "@nestjs/platform-socket.io": "^11.1.11",
+    "@nestjs/schedule": "^12.0.4",
     "@nestjs/swagger": "^11",
     "@nestjs/websockets": "^11.1.11",
     "colors": "^1.4.0",
