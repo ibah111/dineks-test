@@ -9,6 +9,10 @@ export interface TenderRecord {
   contractVolume: number | null;
   contractVolumeUnit: number | null;
   intensity: string | null;
+  paymentTerms: string | null;
+  tenderSubject: string | null;
+  externalId: string | null;
+  externalLink: string | null;
   routes: Array<{
     fromCountry: number;
     toCountry: number;

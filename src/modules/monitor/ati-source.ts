@@ -35,6 +35,10 @@ export function normalize(item: any): TenderRecord | null {
     intensity: t.intensity_min
       ? `${t.intensity_min}${t.intensity_max ? `–${t.intensity_max}` : ''} ${({ 1: 'в день', 2: 'в неделю', 3: 'в месяц' } as Record<number, string>)[t.intensity_period_id] ?? ''}`
       : null,
+    paymentTerms: t.other_payment_terms ?? null,
+    tenderSubject: t.tender_subject ?? null,
+    externalId: t.external_id ?? null,
+    externalLink: t.external_link ?? null,
     routes,
     raw: item,
   };
@@ -43,9 +47,10 @@ export function normalize(item: any): TenderRecord | null {
 export class AtiSource {
   private lastRequest = 0;
   private readonly cityNames = new Map<number, string>();
+  private readonly regionNames = new Map<number, string>();
   private bodyNames: Array<{ id: string; name: string }> = [];
 
-  private async request(path: string, body?: unknown): Promise<any> {
+  private async fetchPath(path: string, body?: unknown): Promise<Response> {
     const delay = Math.max(0, 60_000 - (Date.now() - this.lastRequest));
     if (delay) await Bun.sleep(delay);
     this.lastRequest = Date.now();
@@ -59,7 +64,50 @@ export class AtiSource {
       signal: AbortSignal.timeout(20_000),
     });
     if (!response.ok) throw new Error(`ATI.SU ${path} HTTP ${response.status}`);
-    return response.json();
+    return response;
+  }
+
+  private async request(path: string, body?: unknown): Promise<any> {
+    return (await this.fetchPath(path, body)).json();
+  }
+
+  async detail(record: TenderRecord): Promise<TenderRecord> {
+    const html = await (await this.fetchPath(`/tenders/${record.id}`)).text();
+    const match = html.match(
+      /<script id="__NEXT_DATA__" type="application\/json">([^<]+)<\/script>/,
+    );
+    if (!match)
+      throw new Error(`ATI.SU tender ${record.id}: detail data missing`);
+    const page = JSON.parse(match[1]) as {
+      props?: { pageProps?: { tender?: any; deleted?: boolean } };
+    };
+    const tender = page.props?.pageProps?.tender;
+    if (!tender || tender.id !== record.id)
+      throw new Error(`ATI.SU tender ${record.id}: unexpected detail`);
+    const detailedRoutes = (tender.trips ?? []).flatMap(
+      (trip: any) => trip.routes ?? [],
+    );
+    const routes = record.routes.map((route, index) => {
+      const detailed = detailedRoutes[index];
+      if (!detailed) return route;
+      return {
+        ...route,
+        fromCity: detailed.fromCityId ?? route.fromCity,
+        toCity: detailed.toCityId ?? route.toCity,
+        fromRegion: detailed.fromRegionId ?? route.fromRegion,
+        toRegion: detailed.toRegionId ?? route.toRegion,
+        distance: detailed.distance ?? route.distance,
+      };
+    });
+    return {
+      ...record,
+      routes,
+      paymentTerms:
+        tender.otherPaymentTerms ?? tender.paymentTerms ?? record.paymentTerms,
+      tenderSubject: tender.tenderSubject ?? record.tenderSubject,
+      externalId: tender.externalId ?? record.externalId,
+      externalLink: tender.externalLink ?? record.externalLink,
+    };
   }
 
   async search(
@@ -86,7 +134,12 @@ export class AtiSource {
     if (!records.length) return;
     const ids = [
       ...new Set(
-        records.flatMap((t) => t.routes.flatMap((r) => [r.fromCity, r.toCity])),
+        records.flatMap((t) =>
+          t.routes.flatMap((r) => [
+            r.fromName ? null : r.fromCity,
+            r.toName ? null : r.toCity,
+          ]),
+        ),
       ),
     ].filter(
       (id): id is number =>
@@ -103,7 +156,34 @@ export class AtiSource {
       for (const city of data.cities ?? [])
         this.cityNames.set(city.city_id, city.name);
     }
-    if (!this.bodyNames.length) {
+    const regionIds = [
+      ...new Set(
+        records.flatMap((t) =>
+          t.routes.flatMap((r) => [
+            r.fromName ? null : r.fromRegion,
+            r.toName ? null : r.toRegion,
+          ]),
+        ),
+      ),
+    ].filter(
+      (id): id is number =>
+        typeof id === 'number' &&
+        Number.isInteger(id) &&
+        id > 0 &&
+        !this.regionNames.has(id),
+    );
+    if (regionIds.length) {
+      const data = await this.request(
+        '/gw/gis-dict/public/v1/geo/regions/by-ids',
+        { ids: regionIds },
+      );
+      for (const region of data.regions ?? [])
+        this.regionNames.set(region.region_id, region.name);
+    }
+    const needsBodyNames = records.some((t) =>
+      t.routes.some((r) => r.bodyTypes.some((body) => /^\d+$/.test(body))),
+    );
+    if (needsBodyNames && !this.bodyNames.length) {
       const dictionaries = await this.request(
         '/gw/tenders/public/v2/dictionaries',
       );
@@ -112,19 +192,26 @@ export class AtiSource {
     for (const t of records)
       for (const r of t.routes) {
         r.fromName =
-          r.fromCity === null ? undefined : this.cityNames.get(r.fromCity);
-        r.toName = r.toCity === null ? undefined : this.cityNames.get(r.toCity);
+          r.fromName ??
+          (r.fromCity === null ? undefined : this.cityNames.get(r.fromCity)) ??
+          this.regionNames.get(r.fromRegion);
+        r.toName =
+          r.toName ??
+          (r.toCity === null ? undefined : this.cityNames.get(r.toCity)) ??
+          this.regionNames.get(r.toRegion);
         r.bodyTypes = r.bodyTypes.flatMap((mask) =>
-          this.bodyNames
-            .filter((type) => {
-              const value = BigInt(type.id);
-              return (
-                value > 0n &&
-                (value & (value - 1n)) === 0n &&
-                (BigInt(mask) & value) !== 0n
-              );
-            })
-            .map((type) => type.name),
+          /^\d+$/.test(mask)
+            ? this.bodyNames
+                .filter((type) => {
+                  const value = BigInt(type.id);
+                  return (
+                    value > 0n &&
+                    (value & (value - 1n)) === 0n &&
+                    (BigInt(mask) & value) !== 0n
+                  );
+                })
+                .map((type) => type.name)
+            : [mask],
         );
       }
   }

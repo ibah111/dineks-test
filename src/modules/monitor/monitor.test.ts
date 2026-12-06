@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { MonitorStore } from './store';
 import { accepts } from './filter';
-import { normalize } from './ati-source';
+import { AtiSource, normalize } from './ati-source';
+import { message } from './message';
 import type { MonitorConfig, TenderRecord } from './types';
 
 const config: MonitorConfig = {
@@ -24,6 +25,10 @@ const tender: TenderRecord = {
   contractVolume: 10,
   contractVolumeUnit: 1,
   intensity: null,
+  paymentTerms: null,
+  tenderSubject: null,
+  externalId: null,
+  externalLink: null,
   raw: null,
   routes: [
     {
@@ -117,5 +122,73 @@ describe('monitor state', () => {
         config,
       ),
     ).toBe(false);
+  });
+
+  test('uses the requested compact message and a word link', () => {
+    const text = message(
+      {
+        ...tender,
+        id: 64278,
+        contractVolume: 0,
+        contractValue: null,
+        paymentTerms: 'Оплата через 90 дней',
+        tenderSubject: 'Оказание услуг грузовым транспортом',
+        externalId: 'tender-4689757',
+        routes: [
+          {
+            ...tender.routes[0],
+            fromCity: null,
+            fromName: 'Москва',
+            toName: 'Красноярск',
+            tons: 15,
+            bodyTypes: ['самосвал'],
+          },
+        ],
+      },
+      'new',
+    );
+    expect(text).toContain('Маршрут: Москва => Красноярск');
+    expect(text).toContain('**15т** самосвал');
+    expect(text).toContain('Условия оплаты: Оплата через 90 дней');
+    expect(text).toContain(
+      '**ID тендера на площадке проведения:** tender-4689757',
+    );
+    expect(text).toContain('[Открыть тендер](https://ati.su/tenders/64278)');
+    expect(text).not.toContain('0 рейсов');
+  });
+
+  test('reads public detail fields and the regional origin', async () => {
+    const originalFetch = globalThis.fetch;
+    const html = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify(
+      {
+        props: {
+          pageProps: {
+            tender: {
+              id: 64278,
+              tenderSubject: 'Оказание услуг грузовым транспортом',
+              externalId: 'tender-4689757',
+              otherPaymentTerms: 'Оплата через 90 дней',
+              trips: [
+                {
+                  routes: [
+                    { fromCityId: null, fromRegionId: 151, toCityId: 116 },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      },
+    )}</script>`;
+    globalThis.fetch = (async () =>
+      new Response(html)) as unknown as typeof fetch;
+    try {
+      const result = await new AtiSource().detail({ ...tender, id: 64278 });
+      expect(result.routes[0].fromRegion).toBe(151);
+      expect(result.paymentTerms).toBe('Оплата через 90 дней');
+      expect(result.externalId).toBe('tender-4689757');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

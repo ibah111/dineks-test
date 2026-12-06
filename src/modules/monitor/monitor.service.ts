@@ -70,6 +70,10 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
       pages++;
     }
     const fullScan = pages * this.config.pageSize >= count;
+    for (let index = 0; index < collected.length; index++) {
+      if (this.store.needsDetail(collected[index]))
+        collected[index] = await this.source.detail(collected[index]);
+    }
     await this.source.enrich(collected);
     this.store.observe(collected, fullScan);
     if (!this.store.initialized && fullScan) this.store.markInitialized();

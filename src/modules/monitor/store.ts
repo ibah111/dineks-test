@@ -45,6 +45,17 @@ export class MonitorStore {
       .run();
   }
 
+  needsDetail(record: TenderRecord): boolean {
+    if (!this.initialized) return false;
+    const row = this.db
+      .query('SELECT snapshot FROM tenders WHERE id=?')
+      .get(record.id) as { snapshot: string } | null;
+    if (!row) return true;
+    return (
+      (JSON.parse(row.snapshot) as TenderRecord).changedAt !== record.changedAt
+    );
+  }
+
   observe(records: TenderRecord[], fullScan: boolean): void {
     const now = new Date().toISOString();
     const insert = this.db.query(
@@ -76,6 +87,9 @@ export class MonitorStore {
               'phases',
               'contractValue',
               'contractVolume',
+              'paymentTerms',
+              'tenderSubject',
+              'externalId',
               'routes',
             ]
               .filter(
@@ -92,6 +106,9 @@ export class MonitorStore {
                       phases: 'сроки',
                       contractValue: 'стоимость',
                       contractVolume: 'объём',
+                      paymentTerms: 'условия оплаты',
+                      tenderSubject: 'название на площадке',
+                      externalId: 'ID на площадке',
                       routes: 'маршруты и транспорт',
                     } as Record<string, string>
                   )[key] ?? key;
