@@ -191,4 +191,36 @@ describe('monitor state', () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  test('does not announce fields added by a snapshot schema change', () => {
+    const store = new MonitorStore(':memory:');
+    store.observe([tender], true);
+    store.markInitialized();
+    const legacy = { ...tender } as Record<string, unknown>;
+    delete legacy.paymentTerms;
+    delete legacy.tenderSubject;
+    delete legacy.externalId;
+    delete legacy.externalLink;
+    legacy.routes = tender.routes.map((route) => {
+      const copy = { ...route };
+      delete copy.fromName;
+      delete copy.toName;
+      return copy;
+    });
+    (store as any).db
+      .query('UPDATE tenders SET snapshot=? WHERE id=?')
+      .run(JSON.stringify(legacy), tender.id);
+    store.observe(
+      [
+        {
+          ...tender,
+          routes: [
+            { ...tender.routes[0], fromName: 'Москва', toName: 'Коломна' },
+          ],
+        },
+      ],
+      true,
+    );
+    expect(store.pending()).toHaveLength(0);
+  });
 });

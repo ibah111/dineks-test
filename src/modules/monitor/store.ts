@@ -19,6 +19,18 @@ function describeChange(key: string, value: any): string {
   return String(value ?? 'не указано');
 }
 
+const comparable = (key: string, value: any): string =>
+  JSON.stringify(
+    key === 'routes'
+      ? (value as TenderRecord['routes']).map((route) => {
+          const copy = { ...route };
+          delete copy.fromName;
+          delete copy.toName;
+          return copy;
+        })
+      : value,
+  );
+
 export class MonitorStore {
   private readonly db: Database;
 
@@ -94,8 +106,12 @@ export class MonitorStore {
             ]
               .filter(
                 (key) =>
-                  JSON.stringify((old as any)[key]) !==
-                  JSON.stringify((record as any)[key]),
+                  (!['paymentTerms', 'tenderSubject', 'externalId'].includes(
+                    key,
+                  ) ||
+                    (old as any)[key] !== undefined) &&
+                  comparable(key, (old as any)[key]) !==
+                    comparable(key, (record as any)[key]),
               )
               .map((key) => {
                 const label =
