@@ -1,0 +1,9 @@
+{
+  "pollSeconds": 60,
+  "pageSize": 100,
+  "pagesPerCycle": 1,
+  "regions": [],
+  "minTons": null,
+  "maxTons": null,
+  "bodyTypes": []
+}
