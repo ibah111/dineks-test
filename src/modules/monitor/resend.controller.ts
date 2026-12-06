@@ -11,12 +11,18 @@ import {
   UseGuards,
   ValidationPipe,
 } from '@nestjs/common';
+import { ApiHeader } from '@nestjs/swagger';
 import { MonitorService } from './monitor.service';
 import { ResendAdminGuard } from './resend-admin.guard';
 import { ResendAllDto } from './resend-all.dto';
 
 @Controller('monitor/resend-all')
 @UseGuards(ResendAdminGuard)
+@ApiHeader({
+  name: 'x-monitor-admin-token',
+  description: 'Value of MONITOR_ADMIN_TOKEN from .env',
+  required: true,
+})
 export class ResendController {
   constructor(private readonly monitor: MonitorService) {}
 

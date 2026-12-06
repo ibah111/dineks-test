@@ -1,9 +1,10 @@
-import { describe, beforeEach, afterEach, it } from 'bun:test';
+import { describe, beforeEach, afterEach, expect, it } from 'bun:test';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from '@/app.module';
 import { MonitorService } from '@/modules/monitor/monitor.service';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 describe('AppController (e2e)', () => {
   process.env.MONITOR_ENABLED = 'false';
@@ -90,5 +91,17 @@ describe('resend-all (e2e)', () => {
         if (response.body.pending !== 2)
           throw new Error('Expected two pending notifications');
       });
+  });
+
+  it('documents the admin header for Swagger UI', () => {
+    const schema = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().build(),
+    );
+    const parameters =
+      schema.paths['/monitor/resend-all'].post?.parameters ?? [];
+    expect(parameters).toContainEqual(
+      expect.objectContaining({ name: 'x-monitor-admin-token', in: 'header' }),
+    );
   });
 });
