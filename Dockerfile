@@ -14,6 +14,7 @@ FROM base AS release
 COPY --from=build /usr/src/app/node_modules ./node_modules
 COPY --from=build /usr/src/app/dist ./dist
 COPY --from=build /usr/src/app/src ./src
+COPY --from=build /usr/src/app/scripts ./scripts
 COPY --from=build /usr/src/app/tsconfig.json ./tsconfig.json
 COPY --from=build /usr/src/app/config ./config
 COPY --from=build /usr/src/app/certs ./certs
