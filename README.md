@@ -1,38 +1,23 @@
-# Installation
+# Монитор тендеров ATI.SU → MAX
 
-```bash
-bun install
-```
+Монитор читает открытый поиск [ATI.SU](https://ati.su/tenders), отбирает автомобильные грузоперевозки с погрузкой или выгрузкой в России и отправляет сообщения в группу MAX. Контакты и данные по платной лицензии не запрашиваются.
 
-## Run the project
+## Запуск
 
-```bash
-# development
-$ bun run start
+Скопируйте `.env.example` в `.env`, заполните `PORT`, `BOT_TOKEN_MESSENGER_MAX`, `MAX_CHAT_ID` и установите `MODE=prod`. Для тестовой группы использовался `MAX_CHAT_ID=-82065956827356`. Кильватер запуска: `docker compose up -d --build`. Статус: `docker compose ps`; журнал: `docker logs -f bunest-app`.
 
-# watch mode
-$ bun run start:dev
+На первом полном обходе существующие тендеры сохраняются без рассылки. База хранится в Docker volume `monitor-data`; удаление этого тома сбрасывает историю. При запуске без Docker выполните `bun install`, затем `bun run build` и `bun run prod`, либо `bun run dev`.
 
-# production mode
-$ bun run start:prod
-```
+Сертификаты Минцифры находятся в `certs/`. Клиент MAX использует `MAX_CA_FILE`, проверка TLS не отключается. Значение токена не печатается в логах.
 
-```bash
-# build application
-$ bun run build
-```
+## Настройки
 
-```bash
-bun run dist/main.js
-```
+`config/monitor.json` задаёт `pollSeconds`, `pageSize`, `pagesPerCycle`, массив числовых ID регионов `regions`, `minTons`, `maxTons` и `bodyTypes` (числовые битовые маски типов кузова ATI.SU в виде строк). Пустые массивы и `null` отключают дополнительные фильтры. По умолчанию достаточно, чтобы **один конец маршрута** был в России. Редактирование файла требует перезапуска контейнера; для файла внутри образа — пересборки.
 
-```bash
-# unit tests
-$ bun run test
+Один процесс ограничивает любые запросы ATI.SU до одного в минуту. Полный обход может занять несколько минут: поиск разбит на страницы, а названия городов и кузовов получаются из открытых справочников. Если `pagesPerCycle` меньше числа страниц, подтверждение снятия и первоначальная инициализация невозможны; увеличьте лимит.
 
-# e2e tests
-$ bun run test:e2e
+## Сверка и проверки
 
-# test coverage
-$ bun run test:cov
-```
+`bun run reconcile` сравнивает текущую открытую выдачу с сохранёнными ID. Команда не меняет базу и подчиняется той же частоте запросов. Она показывает `missingInDatabase` и `absentFromCurrentSource`; это сверка текущего состояния, а не доказательство всех исторических публикаций. Локальная база по умолчанию — `data/monitor.sqlite`; для базы Docker запускайте команду в контейнере: `docker compose exec app bun run reconcile`.
+
+Проверки: `bun test`, `bun run build`, `bun run test:e2e`. Дополнительные пояснения для перевозчика — [страница о тендерах](docs/carrier-tenders.md), известные ограничения — [список недоделанного](docs/limitations.md).
