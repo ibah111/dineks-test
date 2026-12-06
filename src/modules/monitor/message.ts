@@ -12,10 +12,14 @@ export function message(
         ? 'Изменён тендер'
         : 'Тендер снят';
   if (kind === 'removed')
-    return `${label} №${t.id}\nГруз: ${t.cargo || 'не указан'}\n[Открыть тендер](https://ati.su/tenders/${t.id})`;
+    return `⛔ ${label} №${t.id}\n\n📦 Груз: ${t.cargo || 'не указан'}\n\n🔗 [Открыть тендер](https://ati.su/tenders/${t.id})`;
   if (kind === 'changed')
-    return `${label} №${t.id}\n${changes.join('\n')}\n[Открыть тендер](https://ati.su/tenders/${t.id})`;
-  const lines = [`Тендер #${t.id}`, `Груз: ${t.cargo || 'не указан'}`];
+    return `🔄 ${label} №${t.id}\n\n${changes.map((change) => `📝 ${change}`).join('\n')}\n\n🔗 [Открыть тендер](https://ati.su/tenders/${t.id})`;
+  const lines = [
+    `⚡ **Тендер №${t.id}**`,
+    `📦 Груз: ${t.cargo || 'не указан'}`,
+    '',
+  ];
   const routes = [
     ...new Set(
       t.routes.map(
@@ -24,11 +28,12 @@ export function message(
       ),
     ),
   ];
-  for (const route of routes) lines.push(`Маршрут: ${route}`);
   lines.push(
-    `Стоимость контракта: ${t.contractValue === null ? 'не указана' : `${t.contractValue.toLocaleString('ru-RU')} ${t.currencyId === 1 ? '₽' : '(валюта не определена)'}`}`,
+    `💰 **Стоимость:** ${t.contractValue === null ? 'не указана' : `${t.contractValue.toLocaleString('ru-RU')} ${t.currencyId === 1 ? '₽' : '(валюта не определена)'}`}`,
   );
-  if (t.paymentTerms) lines.push(`Условия оплаты: ${t.paymentTerms}`);
+  if (t.paymentTerms) lines.push(`🧾 Условия оплаты: ${t.paymentTerms}`);
+  lines.push('');
+  for (const route of routes) lines.push(`🌍 Маршрут: ${route}`);
   const variants = [
     ...new Set(
       t.routes.map(
@@ -37,17 +42,13 @@ export function message(
       ),
     ),
   ];
-  if (variants.length)
-    lines.push(`Варианты транспорта: ${variants.join('; ')}`);
+  if (variants.length) lines.push(`🚛 Транспорт: ${variants.join('; ')}`);
   if (t.tenderSubject || t.externalId) {
-    lines.push('Тендерная документация: **Доп. информация**');
+    lines.push('', '📄 **Доп. информация**');
     if (t.tenderSubject)
-      lines.push(
-        `**Название тендера на площадке проведения:** ${t.tenderSubject}`,
-      );
-    if (t.externalId)
-      lines.push(`**ID тендера на площадке проведения:** ${t.externalId}`);
+      lines.push(`🏷️ Название на площадке: ${t.tenderSubject}`);
+    if (t.externalId) lines.push(`🆔 ID на площадке: ${t.externalId}`);
   }
-  lines.push(`[Открыть тендер](https://ati.su/tenders/${t.id})`);
+  lines.push('', `🔗 [Открыть тендер](https://ati.su/tenders/${t.id})`);
   return lines.join('\n');
 }

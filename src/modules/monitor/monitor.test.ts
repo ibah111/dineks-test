@@ -147,12 +147,12 @@ describe('monitor state', () => {
       },
       'new',
     );
-    expect(text).toContain('Маршрут: Москва => Красноярск');
+    expect(text).toContain('⚡ **Тендер №64278**\n📦 Груз:');
+    expect(text).toContain('\n\n💰 **Стоимость:**');
+    expect(text).toContain('\n\n🌍 Маршрут: Москва => Красноярск');
     expect(text).toContain('**15т** самосвал');
-    expect(text).toContain('Условия оплаты: Оплата через 90 дней');
-    expect(text).toContain(
-      '**ID тендера на площадке проведения:** tender-4689757',
-    );
+    expect(text).toContain('🧾 Условия оплаты: Оплата через 90 дней');
+    expect(text).toContain('🆔 ID на площадке: tender-4689757');
     expect(text).toContain('[Открыть тендер](https://ati.su/tenders/64278)');
     expect(text).not.toContain('0 рейсов');
   });
