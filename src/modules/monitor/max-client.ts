@@ -10,11 +10,11 @@ export class MaxClient {
     const chatId = process.env.MAX_CHAT_ID;
     if (!token || !chatId) throw new Error('MAX token or chat ID is missing');
     const response = await fetch(
-      `https://platform-api2.max.ru/messages?chat_id=${encodeURIComponent(chatId)}&format=markdown`,
+      `https://platform-api2.max.ru/messages?chat_id=${encodeURIComponent(chatId)}`,
       {
         method: 'POST',
         headers: { Authorization: token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, format: 'markdown' }),
         tls: { ca: this.ca },
         signal: AbortSignal.timeout(20_000),
       },
