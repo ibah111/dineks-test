@@ -4,7 +4,21 @@
 
 ## Запуск
 
-Скопируйте `.env.example` в `.env`, заполните `PORT`, `BOT_TOKEN_MESSENGER_MAX`, `MAX_CHAT_ID` и установите `MODE=prod`. Для тестовой группы использовался `MAX_CHAT_ID=-82065956827356`. Команда запуска: `docker compose up -d --build`. Статус: `docker compose ps`; журнал: `docker logs -f bunest-app`.
+Скопируйте `.env.example` в `.env`. 
+
+Заполните 
+`PORT`, 
+`BOT_TOKEN_MESSENGER_MAX`, 
+`MAX_CHAT_ID`
+`MODE=dev` или `MODE=prod`. 
+
+Для тестовой группы использовался `MAX_CHAT_ID=-82065956827356`. 
+
+Команда запуска: `docker compose up -d --build`. 
+
+Статус: `docker compose ps`; 
+
+журнал: `docker logs -f bunest-app`.
 
 На первом полном обходе существующие тендеры сохраняются без рассылки. База хранится в Docker volume `monitor-data`; удаление этого тома сбрасывает историю. При запуске без Docker выполните `bun install`, затем `bun run build` и `bun run prod`, либо `bun run dev`.
 
