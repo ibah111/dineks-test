@@ -1,7 +1,7 @@
 {
   "pollSeconds": 60,
   "pageSize": 100,
-  "pagesPerCycle": 1,
+  "pagesPerCycle": 10,
   "regions": [],
   "minTons": null,
   "maxTons": null,

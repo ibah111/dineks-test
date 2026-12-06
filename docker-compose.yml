@@ -12,6 +12,8 @@ services:
       PORT: ${PORT:-35700}
     ports:
       - '${PORT:-35700}:${PORT:-35700}'
+    volumes:
+      - monitor-data:/usr/src/app/data
     restart: unless-stopped
     healthcheck:
       test:
@@ -25,3 +27,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+volumes:
+  monitor-data:

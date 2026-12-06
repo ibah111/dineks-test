@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
+import { MonitorModule } from './monitor/monitor.module';
 
 @Module({
-  imports: [],
+  imports: [MonitorModule],
 })
 export class ModuleOfModules {}
