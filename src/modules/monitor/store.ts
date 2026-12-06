@@ -176,6 +176,24 @@ export class MonitorStore {
       .all() as Array<{ id: number; text: string; attempts: number }>;
   }
 
+  enqueueBackfill(excludedIds: number[] = []): number {
+    const rows = this.db
+      .query('SELECT id,snapshot FROM tenders ORDER BY id')
+      .all() as Array<{ id: number; snapshot: string }>;
+    const insert = this.db.query(
+      "INSERT INTO outbox(tender_id,kind,text) SELECT ?, 'backfill', ? WHERE NOT EXISTS (SELECT 1 FROM outbox WHERE tender_id=? AND kind IN ('new','backfill'))",
+    );
+    let queued = 0;
+    this.db.transaction(() => {
+      for (const row of rows) {
+        if (excludedIds.includes(row.id)) continue;
+        const record = JSON.parse(row.snapshot) as TenderRecord;
+        queued += insert.run(row.id, message(record, 'new'), row.id).changes;
+      }
+    })();
+    return queued;
+  }
+
   sent(id: number, messageId: string): void {
     this.db
       .query("UPDATE outbox SET state='sent',max_message_id=? WHERE id=?")

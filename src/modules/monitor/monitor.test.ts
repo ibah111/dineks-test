@@ -48,6 +48,16 @@ const tender: TenderRecord = {
 };
 
 describe('monitor state', () => {
+  test('queues baseline tenders once and respects already delivered IDs', () => {
+    const store = new MonitorStore(':memory:');
+    store.observe([tender, { ...tender, id: 2 }], true);
+    store.markInitialized();
+    expect(store.enqueueBackfill([2])).toBe(1);
+    expect(store.pending()).toHaveLength(1);
+    expect(store.enqueueBackfill([2])).toBe(0);
+    expect(store.pending()).toHaveLength(1);
+  });
+
   test('baselines without messages, detects change once, confirms removal twice', () => {
     const store = new MonitorStore(':memory:');
     store.observe([tender], true);
