@@ -90,6 +90,8 @@ bun run test:e2e
 
 ## Before Finishing
 
+- Commit each completed implementation block separately, with a descriptive commit message. Keep unrelated user changes out of those commits.
+
 - Check `git status --short` and keep unrelated user changes intact.
 - Run formatting/linting/tests that match the change risk.
 - If a command fails because existing project state is inconsistent, report the exact command and failure instead of hiding it.
