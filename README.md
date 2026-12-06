@@ -4,7 +4,7 @@
 
 ## Запуск
 
-Скопируйте `.env.example` в `.env`, заполните `PORT`, `BOT_TOKEN_MESSENGER_MAX`, `MAX_CHAT_ID` и установите `MODE=prod`. Для тестовой группы использовался `MAX_CHAT_ID=-82065956827356`. Кильватер запуска: `docker compose up -d --build`. Статус: `docker compose ps`; журнал: `docker logs -f bunest-app`.
+Скопируйте `.env.example` в `.env`, заполните `PORT`, `BOT_TOKEN_MESSENGER_MAX`, `MAX_CHAT_ID` и установите `MODE=prod`. Для тестовой группы использовался `MAX_CHAT_ID=-82065956827356`. Команда запуска: `docker compose up -d --build`. Статус: `docker compose ps`; журнал: `docker logs -f bunest-app`.
 
 На первом полном обходе существующие тендеры сохраняются без рассылки. База хранится в Docker volume `monitor-data`; удаление этого тома сбрасывает историю. При запуске без Docker выполните `bun install`, затем `bun run build` и `bun run prod`, либо `bun run dev`.
 
@@ -18,6 +18,6 @@
 
 ## Сверка и проверки
 
-`bun run reconcile` сравнивает текущую открытую выдачу с сохранёнными ID. Команда не меняет базу и подчиняется той же частоте запросов. Она показывает `missingInDatabase` и `absentFromCurrentSource`; это сверка текущего состояния, а не доказательство всех исторических публикаций. Локальная база по умолчанию — `data/monitor.sqlite`; для базы Docker запускайте команду в контейнере: `docker compose exec app bun run reconcile`.
+`bun run reconcile` сравнивает текущую открытую выдачу с сохранёнными ID. Перед запуском остановите монитор, чтобы два процесса не опрашивали ATI.SU одновременно. Команда показывает `missingInDatabase` и `absentFromCurrentSource`; это сверка текущего состояния, а не доказательство всех исторических публикаций. Локальная база по умолчанию — `data/monitor.sqlite`. Для базы Docker: `docker compose stop app`, затем `docker compose run --rm app bun run reconcile`, после проверки `docker compose up -d app`.
 
 Проверки: `bun test`, `bun run build`, `bun run test:e2e`. Дополнительные пояснения для перевозчика — [страница о тендерах](docs/carrier-tenders.md), известные ограничения — [список недоделанного](docs/limitations.md).
