@@ -68,8 +68,34 @@ export class MonitorStore {
     );
   }
 
-  observe(records: TenderRecord[], fullScan: boolean): void {
+  reuseUnchanged(record: TenderRecord): TenderRecord {
+    const row = this.db
+      .query('SELECT snapshot FROM tenders WHERE id=?')
+      .get(record.id) as { snapshot: string } | null;
+    if (!row) return record;
+    const old = JSON.parse(row.snapshot) as TenderRecord;
+    if (old.changedAt !== record.changedAt) return record;
+    return {
+      ...record,
+      paymentTerms: record.paymentTerms ?? old.paymentTerms,
+      tenderSubject: record.tenderSubject ?? old.tenderSubject,
+      externalId: record.externalId ?? old.externalId,
+      routes: record.routes.map((route, index) => ({
+        ...route,
+        fromName: old.routes[index]?.fromName,
+        toName: old.routes[index]?.toName,
+        bodyTypes: old.routes[index]?.bodyTypes ?? route.bodyTypes,
+      })),
+    };
+  }
+
+  observe(
+    records: TenderRecord[],
+    fullScan: boolean,
+    sourceIds?: Set<number>,
+  ): { newCount: number; changedCount: number; removedCount: number } {
     const now = new Date().toISOString();
+    const stats = { newCount: 0, changedCount: 0, removedCount: 0 };
     const insert = this.db.query(
       'INSERT INTO tenders(id,snapshot,last_seen,missing_scans) VALUES (?,?,?,0)',
     );
@@ -87,8 +113,10 @@ export class MonitorStore {
           .get(record.id) as { snapshot: string } | null;
         if (!existing) {
           insert.run(record.id, snapshot, now);
-          if (this.initialized)
+          if (this.initialized) {
             queue.run(record.id, 'new', message(record, 'new'));
+            stats.newCount++;
+          }
         } else {
           update.run(snapshot, now, record.id);
           if (this.initialized && existing.snapshot !== snapshot) {
@@ -130,12 +158,14 @@ export class MonitorStore {
                   )[key] ?? key;
                 return `${label}: ${describeChange(key, (old as any)[key])} → ${describeChange(key, (record as any)[key])}`;
               });
-            if (changes.length)
+            if (changes.length) {
               queue.run(
                 record.id,
                 'changed',
                 message(record, 'changed', changes),
               );
+              stats.changedCount++;
+            }
           }
         }
       }
@@ -150,6 +180,10 @@ export class MonitorStore {
         }>;
         for (const row of rows) {
           if (ids.has(row.id)) continue;
+          if (sourceIds?.has(row.id)) {
+            this.db.query('DELETE FROM tenders WHERE id=?').run(row.id);
+            continue;
+          }
           if (row.missing_scans >= 1 && this.initialized) {
             queue.run(
               row.id,
@@ -157,6 +191,7 @@ export class MonitorStore {
               message(JSON.parse(row.snapshot), 'removed'),
             );
             this.db.query('DELETE FROM tenders WHERE id=?').run(row.id);
+            stats.removedCount++;
           } else
             this.db
               .query(
@@ -166,6 +201,37 @@ export class MonitorStore {
         }
       }
     })();
+    return stats;
+  }
+
+  recordSuccessfulScan(newCount: number, foundCount: number): boolean {
+    const now = new Date();
+    const row = this.db
+      .query("SELECT value FROM meta WHERE key='last_new_or_notice_at'")
+      .get() as { value: string } | null;
+    if (newCount > 0 || !row) {
+      this.db
+        .query(
+          "INSERT OR REPLACE INTO meta(key,value) VALUES ('last_new_or_notice_at',?)",
+        )
+        .run(now.toISOString());
+      return false;
+    }
+    if (now.getTime() - Date.parse(row.value) < 5 * 60_000) return false;
+    this.db.transaction(() => {
+      this.db
+        .query('INSERT INTO outbox(tender_id,kind,text) VALUES (0,?,?)')
+        .run(
+          'idle',
+          `За последние 5 минут новых тендеров на ATI.SU не обнаружено. Проверено подходящих тендеров: ${foundCount}.`,
+        );
+      this.db
+        .query(
+          "INSERT OR REPLACE INTO meta(key,value) VALUES ('last_new_or_notice_at',?)",
+        )
+        .run(now.toISOString());
+    })();
+    return true;
   }
 
   pending(): Array<{ id: number; text: string; attempts: number }> {

@@ -1,12 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { MonitorStore } from './store';
-import { accepts } from './filter';
+import { accepts, transportKind } from './filter';
 import { AtiSource, normalize } from './ati-source';
 import { message } from './message';
 import type { MonitorConfig, TenderRecord } from './types';
 
 const config: MonitorConfig = {
-  pollSeconds: 60,
   pageSize: 100,
   pagesPerCycle: 10,
   regions: [],
@@ -81,6 +80,13 @@ describe('monitor state', () => {
     expect(
       accepts({ ...tender, cargo: 'Пассажирские перевозки' }, config),
     ).toBe(false);
+    const mixed = {
+      ...tender,
+      cargo: 'продукты питания, разный',
+      tenderSubject: 'Услуги по перевозке грузов, продуктов питания, людей',
+    };
+    expect(transportKind(mixed)).toBe('mixed');
+    expect(accepts(mixed, config)).toBe(false);
     expect(
       accepts(
         {
@@ -94,6 +100,49 @@ describe('monitor state', () => {
         config,
       ),
     ).toBe(false);
+  });
+
+  test('does not call a filter change a tender removal', () => {
+    const store = new MonitorStore(':memory:');
+    store.observe([tender], true);
+    store.markInitialized();
+    const stats = store.observe([], true, new Set([tender.id]));
+    expect(stats.removedCount).toBe(0);
+    expect(store.inventory()).toHaveLength(0);
+    expect(store.pending()).toHaveLength(0);
+  });
+
+  test('reuses detail and display fields on unchanged tenders', () => {
+    const store = new MonitorStore(':memory:');
+    const detailed = {
+      ...tender,
+      paymentTerms: 'Оплата через 90 дней',
+      routes: [
+        { ...tender.routes[0], fromName: 'Москва', bodyTypes: ['самосвал'] },
+      ],
+    };
+    store.observe([detailed], true);
+    store.markInitialized();
+    const reused = store.reuseUnchanged({
+      ...tender,
+      routes: [{ ...tender.routes[0], bodyTypes: ['4096'] }],
+    });
+    expect(reused.paymentTerms).toBe('Оплата через 90 дней');
+    expect(reused.routes[0].fromName).toBe('Москва');
+    expect(reused.routes[0].bodyTypes).toEqual(['самосвал']);
+    expect(store.observe([reused], true).changedCount).toBe(0);
+  });
+
+  test('queues a five-minute idle notice only after a successful scan', () => {
+    const store = new MonitorStore(':memory:');
+    expect(store.recordSuccessfulScan(0, 125)).toBe(false);
+    (store as any).db
+      .query("UPDATE meta SET value=? WHERE key='last_new_or_notice_at'")
+      .run(new Date(Date.now() - 6 * 60_000).toISOString());
+    expect(store.recordSuccessfulScan(0, 125)).toBe(true);
+    expect(store.pending()[0].text).toContain('За последние 5 минут');
+    expect(store.recordSuccessfulScan(0, 125)).toBe(false);
+    expect(store.recordSuccessfulScan(1, 126)).toBe(false);
   });
 
   test('normalizes a public ATI record and filters a foreign route', () => {

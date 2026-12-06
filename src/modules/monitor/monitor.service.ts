@@ -5,6 +5,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { AtiSource } from './ati-source';
 import { accepts } from './filter';
 import { MaxClient } from './max-client';
@@ -19,7 +20,7 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
     process.env.MONITOR_DB_PATH ?? 'data/monitor.sqlite',
   );
   private readonly max = new MaxClient();
-  private timer?: ReturnType<typeof setTimeout>;
+  private running = false;
   private stopped = false;
   private readonly config: MonitorConfig = JSON.parse(
     readFileSync(process.env.MONITOR_CONFIG ?? 'config/monitor.json', 'utf8'),
@@ -32,31 +33,36 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
         'MAX token or chat ID is missing; notifications will remain queued',
       );
     }
-    this.run().catch((error) => this.logger.error(String(error)));
+    this.flush().catch((error) => this.logger.error(String(error)));
   }
 
   onModuleDestroy(): void {
     this.stopped = true;
-    if (this.timer) clearTimeout(this.timer);
   }
 
-  private async run(): Promise<void> {
+  @Cron(CronExpression.EVERY_MINUTE)
+  async run(): Promise<void> {
+    if (this.stopped || process.env.MONITOR_ENABLED === 'false') return;
+    if (this.running) {
+      this.logger.warn(
+        'Ежеминутная проверка пропущена: предыдущая ещё выполняется',
+      );
+      return;
+    }
+    this.running = true;
     try {
       await this.cycle();
     } catch (error) {
       this.logger.error(`Monitor cycle failed: ${String(error)}`);
     } finally {
       await this.flush();
-      if (!this.stopped)
-        this.timer = setTimeout(
-          () => this.run(),
-          Math.max(60, this.config.pollSeconds) * 1000,
-        );
+      this.running = false;
     }
   }
 
   async cycle(): Promise<void> {
     const collected: TenderRecord[] = [];
+    const sourceIds = new Set<number>();
     let count = Infinity;
     let pages = 0;
     for (
@@ -66,6 +72,7 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
     ) {
       const result = await this.source.search(skip, this.config.pageSize);
       count = result.count;
+      for (const tender of result.tenders) sourceIds.add(tender.id);
       collected.push(...result.tenders.filter((t) => accepts(t, this.config)));
       pages++;
     }
@@ -73,13 +80,20 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
     for (let index = 0; index < collected.length; index++) {
       if (this.store.needsDetail(collected[index]))
         collected[index] = await this.source.detail(collected[index]);
+      else collected[index] = this.store.reuseUnchanged(collected[index]);
     }
     await this.source.enrich(collected);
-    this.store.observe(collected, fullScan);
+    const stats = this.store.observe(collected, fullScan, sourceIds);
     if (!this.store.initialized && fullScan) this.store.markInitialized();
+    const idleNotice = fullScan
+      ? this.store.recordSuccessfulScan(stats.newCount, collected.length)
+      : false;
     this.logger.log(
-      `ATI.SU: ${collected.length} selected of ${count}; full scan: ${fullScan}`,
+      `Вызвана ежеминутная проверка тендеров. Найдено: ${collected.length}, новых: ${stats.newCount}; всего в источнике: ${count}; полный обход: ${fullScan}`,
     );
+    if (stats.newCount === 0) this.logger.log('Новые тендеры не обнаружены');
+    if (idleNotice)
+      this.logger.log('В MAX поставлена сводка за 5 минут без новых тендеров');
   }
 
   private async flush(): Promise<void> {

@@ -32,7 +32,6 @@ export interface TenderRecord {
 }
 
 export interface MonitorConfig {
-  pollSeconds: number;
   pageSize: number;
   pagesPerCycle: number;
   regions: number[];

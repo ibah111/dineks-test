@@ -1,5 +1,4 @@
 {
-  "pollSeconds": 60,
   "pageSize": 200,
   "pagesPerCycle": 10,
   "regions": [],
